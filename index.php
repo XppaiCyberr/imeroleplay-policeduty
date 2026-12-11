@@ -250,7 +250,7 @@ $jsV  = @filemtime(__DIR__ . '/assets/app.js') ?: time();
       <div class="footer-actions">
         <a href="https://mdt.xpp.wtf/" target="_blank" rel="noopener noreferrer" class="footer-about-btn">MDT Tool ↗</a>
         <button type="button" class="footer-about-btn" id="footerAboutBtn">About</button>
-        <a href="https://mdt.xpp.wtf/about.php" target="_blank" rel="noopener noreferrer" class="footer-about-btn">About Page ↗</a>
+        <a href="https://github.com/XppaiCyberr/imeroleplay-policeduty" target="_blank" rel="noopener noreferrer" class="footer-about-btn">GitHub ↗</a>
       </div>
     </div>
   </footer>

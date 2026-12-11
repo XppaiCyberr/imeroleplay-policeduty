@@ -1,0 +1,7 @@
+# Ignore generated server-side cache payloads (keep cache/.htaccess)
+cache/*.json
+cache/*.tmp
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

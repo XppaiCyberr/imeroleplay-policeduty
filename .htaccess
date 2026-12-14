@@ -3,7 +3,7 @@ Options -Indexes
 DirectoryIndex index.php index.html
 
 # Protect configuration, dev scripts, and documentation from direct HTTP access
-<FilesMatch "^(config\.php|package\.json|dev-server\.mjs|README\.md|\.gitignore)$">
+<FilesMatch "^(config(\.local)?\.php|package\.json|dev-server\.mjs|README\.md|\.gitignore)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

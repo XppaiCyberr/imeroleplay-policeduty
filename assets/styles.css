@@ -107,6 +107,161 @@ body {
 }
 
 /* ============================================================================
+   Slim Top Donators Ribbon (BagiBagi)
+   ============================================================================ */
+
+.donator-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.donator-bar-inner {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 6px 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.donator-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.donator-star {
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.donator-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.donator-list::-webkit-scrollbar {
+  display: none;
+}
+
+.donator-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px 0 3px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 120ms ease;
+}
+
+.donator-chip:hover {
+  border-color: var(--line-strong);
+}
+
+.donator-chip.top-1 {
+  border-color: var(--line-strong);
+  background: var(--elevated);
+}
+
+.donator-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 99px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--tint);
+}
+
+.donator-rank.rank-1 {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.donator-rank.rank-2 {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+
+.donator-rank.rank-3 {
+  background: var(--tint);
+  border: 1px solid var(--line);
+  color: var(--soft);
+}
+
+.donator-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.donator-verified {
+  font-size: 10px;
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.donator-amount {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+}
+
+.donator-chip.top-1 .donator-amount {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.donator-cta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--soft);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.donator-cta:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: var(--elevated);
+}
+
+/* ============================================================================
    Sticky Topbar (mdt.xpp.wtf exact rhythm)
    ============================================================================ */
 
@@ -658,13 +813,47 @@ html[data-theme="light"] .icon-sun { display: none; }
   border-color: var(--accent-ink);
 }
 
+.ctrl-toggle:has(input:disabled) {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.deputy-subfilters {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ctrl-subfilter {
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ctrl-select {
+  display: inline-block;
+  line-height: 28px;
   padding-right: 22px;
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238b949e' d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
+}
+
+.ctrl-select:hover:not(:disabled) {
+  background-color: var(--elevated);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238b949e' d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+.ctrl-select.filter-active {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background-color: var(--elevated);
 }
 
 .meta-text {
@@ -682,7 +871,7 @@ html[data-theme="light"] .icon-sun { display: none; }
 .table-scroll {
   width: 100%;
   overflow-x: auto;
-  max-height: calc(100vh - 348px);
+  max-height: calc(100vh - 384px);
   min-height: 240px;
   overflow-y: auto;
 }
@@ -778,8 +967,59 @@ th[aria-sort="descending"] .sort-arrow::after {
   width: 56px;
 }
 
+.duty-table:not(.deputies-mode) .col-deputy-only {
+  display: none;
+}
+
+.duty-table.deputies-mode thead th,
+.duty-table.deputies-mode tbody td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.duty-table.deputies-mode thead th:first-child,
+.duty-table.deputies-mode tbody td:first-child {
+  padding-left: 12px;
+}
+
+.duty-table.deputies-mode thead th:last-child,
+.duty-table.deputies-mode tbody td:last-child {
+  padding-right: 12px;
+}
+
+.duty-table.deputies-mode .col-rank {
+  width: 46px;
+}
+
+.duty-table.deputies-mode .col-cid {
+  width: 102px;
+}
+
+.duty-table.deputies-mode .col-dur {
+  width: 148px;
+}
+
+.duty-table.deputies-mode .duration-bar-track {
+  max-width: 112px;
+}
+
+.col-badge {
+  width: 68px;
+  white-space: nowrap;
+}
+
 .col-cid {
   width: 126px;
+}
+
+.col-dep-rank {
+  width: 164px;
+  white-space: nowrap;
+}
+
+.col-station {
+  max-width: 160px;
+  white-space: nowrap;
 }
 
 .col-dur {
@@ -867,6 +1107,48 @@ th[aria-sort="descending"] .sort-arrow::after {
   border-radius: 4px;
 }
 
+.roster-tag {
+  color: var(--soft);
+  border-style: dashed;
+}
+
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--tint);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dep-rank-text {
+  font-size: 12px;
+  color: var(--soft);
+}
+
+.dep-rank-cmd {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.station-text {
+  display: inline-block;
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--soft);
+}
+
 mark {
   background: var(--mark-bg);
   color: var(--mark-ink);
@@ -937,6 +1219,14 @@ tr:hover .duration-bar-fill {
   margin: 0 0 12px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.empty-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 /* Panel Footer (Pagination) */
@@ -1177,6 +1467,330 @@ tr:hover .duration-bar-fill {
   flex-shrink: 0;
 }
 
+/* Admin status indicator & inline row actions */
+.admin-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--muted);
+  flex-shrink: 0;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.admin-dot.unlocked {
+  background: var(--ok);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--ok) 75%, transparent);
+}
+
+.ctrl.admin-active {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.ctrl-admin-add {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.duty-table:not(.admin-mode) .col-admin-only {
+  display: none;
+}
+
+.col-actions {
+  width: 72px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.col-actions .th-inner {
+  justify-content: flex-end;
+}
+
+.row-add-btn {
+  color: var(--soft);
+  border-style: dashed;
+}
+
+.row-add-btn:hover {
+  border-style: solid;
+}
+
+/* ============================================================================
+   Manage Deputies Modal & Add / Edit Form
+   ============================================================================ */
+
+.modal-backdrop-top {
+  z-index: 85;
+}
+
+.modal-head-left,
+.modal-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.badge-unlocked {
+  color: var(--ok) !important;
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line)) !important;
+}
+
+.roster-modal {
+  max-width: 680px;
+  max-height: min(84vh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-unlock-bar {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-unlock-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-unlock-form .form-input {
+  flex: 1 1 auto;
+}
+
+.roster-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--tint);
+}
+
+.roster-search-wrap {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.roster-search-input {
+  padding-left: 28px !important;
+}
+
+.roster-list-wrap {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 180px;
+}
+
+.roster-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.roster-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  transition: background 90ms ease;
+}
+
+.roster-item:last-child {
+  border-bottom: none;
+}
+
+.roster-item:hover {
+  background: var(--tint);
+}
+
+.roster-item .badge-pill {
+  min-width: 62px;
+  flex-shrink: 0;
+}
+
+.roster-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.roster-item-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roster-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roster-sep {
+  color: var(--muted);
+}
+
+.roster-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.roster-del-btn:hover:not(:disabled),
+.roster-del-btn.is-armed {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.roster-empty {
+  padding: 36px 16px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Add / Edit Deputy Form */
+.deputy-form-modal {
+  max-width: 480px;
+}
+
+.deputy-form {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.form-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+
+.form-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.form-input.mono {
+  font-family: var(--mono);
+}
+
+.form-input::placeholder {
+  color: var(--muted);
+}
+
+.form-input:focus {
+  border-color: var(--line-strong);
+}
+
+.form-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.form-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.form-error {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.form-foot-left,
+.form-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--danger-line);
+  background: transparent;
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.btn-danger:hover:not(:disabled),
+.btn-danger.is-armed {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+.btn-danger:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
 /* Toast */
 .toast {
   position: fixed;
@@ -1218,11 +1832,15 @@ tr:hover .duration-bar-fill {
 }
 
 @media (max-width: 640px) {
+  .donator-bar-inner,
   .topbar-inner,
   .subbar-inner,
   .workspace {
     padding-left: 12px;
     padding-right: 12px;
+  }
+  .donator-bar-label span:last-child {
+    display: none;
   }
   .footer-inner {
     padding: 12px 14px;
@@ -1237,5 +1855,11 @@ tr:hover .duration-bar-fill {
   }
   .col-dur {
     width: auto;
+  }
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .roster-item {
+    flex-wrap: wrap;
   }
 }

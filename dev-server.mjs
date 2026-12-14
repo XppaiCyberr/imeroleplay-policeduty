@@ -9,11 +9,13 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const DEPUTIES_PATH = path.join(__dirname, 'deputies.json');
 
 const LOOKER = {
   appName: 'ABSENSI IME POLICE',
@@ -39,8 +41,458 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-const BLOCKED_STATIC = new Set(['config.php', 'package.json', 'dev-server.mjs', 'README.md', '.htaccess', '.gitignore']);
+const BAGIBAGI = {
+  endpoint: 'https://bagibagi.co/api/partnerintegration/top-donator/streamkey',
+  donateUrl: 'https://bagibagi.co/xppaicyberr',
+  cacheTtlMs: 120_000,
+};
+
+let donatorsCache = null;
+
+async function extractPhpConfigString(filePath, key) {
+  try {
+    const src = await fs.readFile(filePath, 'utf8');
+    const re = new RegExp(`['"]${key}['"]\\s*=>\\s*(?:getenv\\([^)]*\\)\\s*\\?:\\s*)?(['"])([^'"]*)\\1`);
+    const m = re.exec(src);
+    return m ? m[2] : '';
+  } catch {
+    return '';
+  }
+}
+
+async function resolveBagibagiStreamkey() {
+  if (process.env.DUTYPOLICE_BAGIBAGI_STREAMKEY) {
+    return process.env.DUTYPOLICE_BAGIBAGI_STREAMKEY;
+  }
+  const fromLocal = await extractPhpConfigString(path.join(__dirname, 'config.local.php'), 'streamkey');
+  if (fromLocal) return fromLocal;
+  const fromConfig = await extractPhpConfigString(path.join(__dirname, 'config.php'), 'streamkey');
+  return fromConfig || '';
+}
+
+async function handleDonatorsApi(req, res, urlObj) {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'GET') {
+    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use GET.' });
+    return;
+  }
+
+  const streamkey = await resolveBagibagiStreamkey();
+  if (!streamkey) {
+    sendJson(res, 200, {
+      ok: true,
+      meta: { donateUrl: BAGIBAGI.donateUrl, count: 0, totalAmount: 0, cached: false, cacheAgeSec: 0 },
+      donators: [],
+    });
+    return;
+  }
+
+  const refresh = ['1', 'true'].includes((urlObj.searchParams.get('refresh') || '').toLowerCase());
+  if (!refresh && donatorsCache && (Date.now() - donatorsCache.savedAt) < BAGIBAGI.cacheTtlMs) {
+    const payload = structuredClone(donatorsCache.data);
+    payload.meta.cached = true;
+    payload.meta.cacheAgeSec = Math.floor((Date.now() - donatorsCache.savedAt) / 1000);
+    sendJson(res, 200, payload, { 'X-Cache': 'HIT', 'Cache-Control': 'private, max-age=30' });
+    return;
+  }
+
+  try {
+    const sep = BAGIBAGI.endpoint.includes('?') ? '&' : '?';
+    const upstreamUrl = `${BAGIBAGI.endpoint}${sep}streamkey=${encodeURIComponent(streamkey)}`;
+    const upstreamRes = await fetch(upstreamUrl, {
+      headers: { Accept: 'application/json, text/plain, */*', 'User-Agent': 'DutyPolice/1.0' },
+    });
+    if (!upstreamRes.ok) {
+      throw new Error(`BagiBagi API returned HTTP ${upstreamRes.status}.`);
+    }
+    const json = await upstreamRes.json();
+    if (!json || !json.success || !Array.isArray(json.data)) {
+      throw new Error('Unexpected response from BagiBagi API.');
+    }
+
+    const donators = json.data
+      .filter(item => item && typeof item === 'object' && Math.round(Number(item.amount || 0)) > 0)
+      .map(item => ({
+        rank: 0,
+        name: String(item.userName || '').trim() || 'Anonymous',
+        amount: Math.round(Number(item.amount || 0)),
+        isVerified: Boolean(item.isVerified),
+        isAnonymous: Boolean(item.isAnonymous),
+      }))
+      .sort((a, b) => b.amount - a.amount)
+      .map((d, idx) => ({ ...d, rank: idx + 1 }));
+
+    const totalAmount = donators.reduce((sum, d) => sum + d.amount, 0);
+    const payload = {
+      ok: true,
+      meta: {
+        donateUrl: BAGIBAGI.donateUrl,
+        count: donators.length,
+        totalAmount,
+        fetchedAtIso: new Date().toISOString(),
+        cached: false,
+        cacheAgeSec: 0,
+      },
+      donators,
+    };
+
+    donatorsCache = { savedAt: Date.now(), data: structuredClone(payload) };
+    sendJson(res, 200, payload, {
+      'X-Cache': 'MISS',
+      'Cache-Control': refresh ? 'no-store' : 'private, max-age=30',
+    });
+  } catch (err) {
+    if (donatorsCache) {
+      const stale = structuredClone(donatorsCache.data);
+      stale.meta.cached = true;
+      stale.meta.stale = true;
+      stale.meta.cacheAgeSec = Math.floor((Date.now() - donatorsCache.savedAt) / 1000);
+      sendJson(res, 200, stale, { 'X-Cache': 'HIT', 'Cache-Control': 'private, max-age=15' });
+      return;
+    }
+    sendJson(res, 502, { ok: false, error: err.message || 'Failed to fetch top donators.' });
+  }
+}
+
+const BLOCKED_STATIC = new Set(['config.php', 'config.local.php', 'package.json', 'dev-server.mjs', 'README.md', '.htaccess', '.gitignore']);
 const memoryCache = new Map();
+let deputiesWriteChain = Promise.resolve();
+
+async function extractPhpAdminPassword(filePath) {
+  try {
+    const src = await fs.readFile(filePath, 'utf8');
+    // Match 'admin_password' => 'secret' or getenv(...) ?: 'secret'
+    const m = /['"]admin_password['"]\s*=>\s*(?:getenv\([^)]*\)\s*\?:\s*)?(['"])([^'"]*)\1/.exec(src);
+    return m ? m[2] : '';
+  } catch {
+    return '';
+  }
+}
+
+async function resolveAdminPassword() {
+  if (process.env.DUTYPOLICE_ADMIN_PASSWORD) {
+    return { password: process.env.DUTYPOLICE_ADMIN_PASSWORD, source: 'env' };
+  }
+  const fromLocal = await extractPhpAdminPassword(path.join(__dirname, 'config.local.php'));
+  if (fromLocal) return { password: fromLocal, source: 'config.local.php' };
+  const fromConfig = await extractPhpAdminPassword(path.join(__dirname, 'config.php'));
+  if (fromConfig) return { password: fromConfig, source: 'config.php' };
+
+  const isLocalOnly = !process.env.PORT && (HOST === '127.0.0.1' || HOST === 'localhost');
+  if (isLocalOnly) {
+    return { password: 'admin', source: 'local-default' };
+  }
+  return { password: '', source: 'none' };
+}
+
+function timingSafeEqualsStr(a, b) {
+  const bufA = Buffer.from(String(a), 'utf8');
+  const bufB = Buffer.from(String(b), 'utf8');
+  if (bufA.length !== bufB.length) {
+    // Compare against dummy buffer to keep constant-ish timing
+    crypto.timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function sanitizeDeputyField(val) {
+  if (typeof val !== 'string' && typeof val !== 'number') return '';
+  return String(val).replace(/[\x00-\x1F\x7F]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeNameKey(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function validateDeputyFields(input) {
+  const badge = sanitizeDeputyField(input?.badge ?? '');
+  const name = sanitizeDeputyField(input?.name ?? '');
+  const rank = sanitizeDeputyField(input?.rank ?? '');
+  const station = sanitizeDeputyField(input?.station ?? '');
+
+  if (!badge || !name || !rank || !station) {
+    const err = new Error('Badge, name, rank, and station are all required.');
+    err.status = 400;
+    throw err;
+  }
+  if (badge.length > 24) {
+    const err = new Error('Badge must be 24 characters or fewer.');
+    err.status = 400;
+    throw err;
+  }
+  if (name.length > 100) {
+    const err = new Error('Name must be 100 characters or fewer.');
+    err.status = 400;
+    throw err;
+  }
+  if (rank.length > 80) {
+    const err = new Error('Rank must be 80 characters or fewer.');
+    err.status = 400;
+    throw err;
+  }
+  if (station.length > 100) {
+    const err = new Error('Station must be 100 characters or fewer.');
+    err.status = 400;
+    throw err;
+  }
+  return { badge, name, rank, station };
+}
+
+async function readDeputiesList() {
+  try {
+    const raw = await fs.readFile(DEPUTIES_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('deputies.json must be a JSON array.');
+    return parsed
+      .filter(item => item && typeof item === 'object')
+      .map(item => ({
+        badge: sanitizeDeputyField(item.badge ?? ''),
+        name: sanitizeDeputyField(item.name ?? ''),
+        rank: sanitizeDeputyField(item.rank ?? ''),
+        station: sanitizeDeputyField(item.station ?? ''),
+      }));
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
+function findDeputyIdx(deputies, badge, name) {
+  if (badge) {
+    const bl = badge.toLowerCase();
+    const idx = deputies.findIndex(d => d.badge.toLowerCase() === bl);
+    if (idx >= 0) return idx;
+  }
+  if (name) {
+    const nk = normalizeNameKey(name);
+    const idx = deputies.findIndex(d => normalizeNameKey(d.name) === nk);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function ensureNoDuplicateDeputy(deputies, entry, ignoreIdx) {
+  const bl = entry.badge.toLowerCase();
+  const nk = normalizeNameKey(entry.name);
+  for (let i = 0; i < deputies.length; i++) {
+    if (i === ignoreIdx) continue;
+    const d = deputies[i];
+    if (d.badge.toLowerCase() === bl) {
+      const err = new Error(`Badge "${entry.badge}" is already assigned to ${d.name}.`);
+      err.status = 409;
+      throw err;
+    }
+    if (nk && normalizeNameKey(d.name) === nk) {
+      const err = new Error(`Deputy "${d.name}" (badge ${d.badge}) already exists.`);
+      err.status = 409;
+      throw err;
+    }
+  }
+}
+
+function sortDeputiesList(deputies, rankOrder) {
+  return deputies.slice().sort((a, b) => {
+    const ra = rankOrder.has(a.rank) ? rankOrder.get(a.rank) : 9999;
+    const rb = rankOrder.has(b.rank) ? rankOrder.get(b.rank) : 9999;
+    if (ra !== rb) return ra - rb;
+    const bc = a.badge.localeCompare(b.badge, undefined, { numeric: true, sensitivity: 'base' });
+    if (bc !== 0) return bc;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  });
+}
+
+function formatDeputiesJson(deputies) {
+  if (!deputies.length) return '[]\n';
+  const lines = ['['];
+  for (let i = 0; i < deputies.length; i++) {
+    const d = deputies[i];
+    if (i > 0 && deputies[i - 1].rank !== d.rank) {
+      lines.push('');
+    }
+    const comma = i < deputies.length - 1 ? ',' : '';
+    const obj = `{ "badge": ${JSON.stringify(d.badge)}, "name": ${JSON.stringify(d.name)}, "rank": ${JSON.stringify(d.rank)}, "station": ${JSON.stringify(d.station)} }`;
+    lines.push(`  ${obj}${comma}`);
+  }
+  lines.push(']');
+  return lines.join('\n') + '\n';
+}
+
+async function writeDeputiesList(deputies) {
+  const content = formatDeputiesJson(deputies);
+  const tmp = `${DEPUTIES_PATH}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  await fs.writeFile(tmp, content, 'utf8');
+  await fs.rename(tmp, DEPUTIES_PATH);
+}
+
+async function readJsonBody(req, maxBytes = 65536) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      const err = new Error('Request body too large.');
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Invalid JSON object');
+    }
+    return parsed;
+  } catch {
+    const err = new Error('Invalid JSON request body.');
+    err.status = 400;
+    throw err;
+  }
+}
+
+async function handleDeputiesApi(req, res) {
+  const noCacheHeaders = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0',
+  };
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, noCacheHeaders);
+    res.end();
+    return;
+  }
+
+  const { password: configuredPassword } = await resolveAdminPassword();
+
+  if (req.method === 'GET') {
+    try {
+      const deputies = await readDeputiesList();
+      const stat = await fs.stat(DEPUTIES_PATH).catch(() => null);
+      sendJson(res, 200, {
+        ok: true,
+        count: deputies.length,
+        updatedAtMs: stat ? Math.floor(stat.mtimeMs) : null,
+        adminConfigured: Boolean(configuredPassword),
+        deputies,
+      }, noCacheHeaders);
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err.message || 'Failed to read deputies.json.' }, noCacheHeaders);
+    }
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'Method not allowed. Use GET or POST.' }, noCacheHeaders);
+    return;
+  }
+
+  if (!configuredPassword) {
+    sendJson(res, 503, {
+      ok: false,
+      error: 'Admin editing is not configured. Set DUTYPOLICE_ADMIN_PASSWORD or admin_password in config.local.php.',
+    }, noCacheHeaders);
+    return;
+  }
+
+  const provided = String(req.headers['x-admin-password'] || '').trim();
+  if (!provided || !timingSafeEqualsStr(provided, configuredPassword)) {
+    await new Promise(r => setTimeout(r, 400));
+    sendJson(res, 401, { ok: false, error: 'Invalid admin password.' }, noCacheHeaders);
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    sendJson(res, err.status || 400, { ok: false, error: err.message }, noCacheHeaders);
+    return;
+  }
+
+  const action = String(body.action || '').trim().toLowerCase();
+  if (action === 'auth') {
+    sendJson(res, 200, { ok: true, authenticated: true }, noCacheHeaders);
+    return;
+  }
+  if (!['add', 'update', 'delete'].includes(action)) {
+    sendJson(res, 400, { ok: false, error: 'Unsupported action. Use auth, add, update, or delete.' }, noCacheHeaders);
+    return;
+  }
+
+  // Serialize writes to deputies.json
+  let result;
+  const task = deputiesWriteChain.then(async () => {
+    let deputies = await readDeputiesList();
+    const rankOrder = new Map();
+    for (const d of deputies) {
+      if (d.rank && !rankOrder.has(d.rank)) rankOrder.set(d.rank, rankOrder.size);
+    }
+
+    if (action === 'add') {
+      const entry = validateDeputyFields(body);
+      ensureNoDuplicateDeputy(deputies, entry, -1);
+      if (!rankOrder.has(entry.rank)) rankOrder.set(entry.rank, rankOrder.size);
+      deputies.push(entry);
+      deputies = sortDeputiesList(deputies, rankOrder);
+      await writeDeputiesList(deputies);
+      const stat = await fs.stat(DEPUTIES_PATH);
+      return { status: 201, data: { ok: true, deputy: entry, count: deputies.length, updatedAtMs: Math.floor(stat.mtimeMs), deputies } };
+    }
+
+    if (action === 'update') {
+      const origBadge = sanitizeDeputyField(body.originalBadge ?? '');
+      const origName = sanitizeDeputyField(body.originalName ?? '');
+      const idx = findDeputyIdx(deputies, origBadge, origName);
+      if (idx < 0) {
+        const err = new Error('Target deputy not found in deputies.json.');
+        err.status = 404;
+        throw err;
+      }
+      const entry = validateDeputyFields(body);
+      ensureNoDuplicateDeputy(deputies, entry, idx);
+      if (!rankOrder.has(entry.rank)) rankOrder.set(entry.rank, rankOrder.size);
+      deputies[idx] = entry;
+      deputies = sortDeputiesList(deputies, rankOrder);
+      await writeDeputiesList(deputies);
+      const stat = await fs.stat(DEPUTIES_PATH);
+      return { status: 200, data: { ok: true, deputy: entry, count: deputies.length, updatedAtMs: Math.floor(stat.mtimeMs), deputies } };
+    }
+
+    // delete
+    const targetBadge = sanitizeDeputyField(body.badge ?? '');
+    const targetName = sanitizeDeputyField(body.name ?? '');
+    const idx = findDeputyIdx(deputies, targetBadge, targetName);
+    if (idx < 0) {
+      const err = new Error('Deputy not found in deputies.json.');
+      err.status = 404;
+      throw err;
+    }
+    const [removed] = deputies.splice(idx, 1);
+    await writeDeputiesList(deputies);
+    const stat = await fs.stat(DEPUTIES_PATH);
+    return { status: 200, data: { ok: true, removed, count: deputies.length, updatedAtMs: Math.floor(stat.mtimeMs), deputies } };
+  });
+
+  deputiesWriteChain = task.catch(() => {});
+
+  try {
+    result = await task;
+    sendJson(res, result.status, result.data, noCacheHeaders);
+  } catch (err) {
+    sendJson(res, err.status || 500, { ok: false, error: err.message || 'Failed to update deputies.json.' }, noCacheHeaders);
+  }
+}
 
 function parseYmdToInt(ymd) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
@@ -333,17 +785,20 @@ async function handleStatic(res, urlObj) {
   let reqPath = decodeURIComponent(urlObj.pathname);
   if (reqPath === '/' || reqPath === '/index.php' || reqPath === '/index.html') {
     try {
-      const [tpl, cssStat, jsStat] = await Promise.all([
+      const [tpl, cssStat, jsStat, depStat] = await Promise.all([
         fs.readFile(path.join(__dirname, 'index.php'), 'utf8'),
         fs.stat(path.join(__dirname, 'assets', 'styles.css')),
         fs.stat(path.join(__dirname, 'assets', 'app.js')),
+        fs.stat(path.join(__dirname, 'deputies.json')).catch(() => ({ mtimeMs: Date.now() })),
       ]);
       const cssV = Math.floor(cssStat.mtimeMs / 1000);
       const jsV = Math.floor(jsStat.mtimeMs / 1000);
+      const deputiesV = Math.floor(depStat.mtimeMs / 1000);
       const html = tpl
         .replace(/^<\?php[\s\S]*?\?>/, '')
         .replace(/<\?=\s*htmlspecialchars\(\(string\)\$cssV[^?]*\?>/g, String(cssV))
-        .replace(/<\?=\s*htmlspecialchars\(\(string\)\$jsV[^?]*\?>/g, String(jsV));
+        .replace(/<\?=\s*htmlspecialchars\(\(string\)\$jsV[^?]*\?>/g, String(jsV))
+        .replace(/<\?=\s*htmlspecialchars\(\(string\)\$deputiesV[^?]*\?>/g, String(deputiesV));
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -393,12 +848,24 @@ const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (urlObj.pathname === '/api/duty.php' || urlObj.pathname === '/api/duty') {
     await handleApi(req, res, urlObj);
+  } else if (urlObj.pathname === '/api/deputies.php' || urlObj.pathname === '/api/deputies') {
+    await handleDeputiesApi(req, res);
+  } else if (urlObj.pathname === '/api/donators.php' || urlObj.pathname === '/api/donators') {
+    await handleDonatorsApi(req, res, urlObj);
   } else {
     await handleStatic(res, urlObj);
   }
 });
 
-server.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, async () => {
   console.log(`DutyPolice dev server running at http://${HOST}:${PORT}`);
-  console.log(`API endpoint: http://${HOST}:${PORT}/api/duty.php`);
+  console.log(`API endpoints: http://${HOST}:${PORT}/api/duty.php | /api/deputies.php | /api/donators.php`);
+  const { password, source } = await resolveAdminPassword();
+  if (source === 'local-default') {
+    console.log(`Admin password (local dev default): ${password}`);
+  } else if (password) {
+    console.log(`Admin editing enabled (password loaded from ${source})`);
+  } else {
+    console.log('Admin editing disabled (set DUTYPOLICE_ADMIN_PASSWORD or config.local.php)');
+  }
 });

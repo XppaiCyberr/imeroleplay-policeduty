@@ -2,6 +2,9 @@
 cache/*.json
 cache/*.tmp
 
+# Local secrets / admin password override (never commit)
+config.local.php
+
 # OS / editor artifacts
 .DS_Store
 Thumbs.db
